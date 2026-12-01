@@ -19,6 +19,7 @@ import com.dramafactory.core.provider.VideoProvider
 import com.dramafactory.core.storage.InMemoryCheckpointStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -59,7 +60,7 @@ class N3N1RegressionTest {
         override suspend fun pollResult(taskId: String): PollResult = PollResult.Completed("http://x/$taskId.mp4")
     }
 
-    private suspend fun awaitState(cond: () -> Boolean, timeoutMs: Long = 8_000) {
+    private suspend fun awaitState(timeoutMs: Long = 8_000, cond: () -> Boolean) {
         withTimeout(timeoutMs) { while (!cond()) delay(20) }
     }
 
