@@ -237,11 +237,16 @@ class QueueLogic(
 internal fun pausedReasonText(reason: String?): String? {
     val code = reason?.trim().orEmpty()
     if (code.isEmpty()) return null
-    return when (code) {
-        "budget_exceeded" -> "预算已到上限，可调整上限或确认后继续"
-        "auth_401" -> "密钥失效，请到设置页更新后恢复"
-        "storyboard_gate" -> "分镜未过审，需回分镜页修复后重新入队"
-        "manual" -> "手动暂停"
+    return when {
+        code == "budget_exceeded" -> "预算已到上限，可调整上限或确认后继续"
+        code == "auth_401" -> "密钥失效，请到设置页更新后恢复"
+        code == "storyboard_gate" -> "分镜未过审，需回分镜页修复后重新入队"
+        code == "manual" -> "手动暂停"
+        // ★第十批：接线审计拦截——缺口明细直接展示给用户（不再静默降级）
+        code.startsWith("wiring_incomplete") -> {
+            val detail = code.removePrefix("wiring_incomplete").removePrefix(":").trim()
+            "接线不完整，渲染已拦截（不会发起任何付费提交）" + if (detail.isEmpty()) "" else "：$detail"
+        }
         else -> "未知原因（$code）"
     }
 }

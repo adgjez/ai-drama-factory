@@ -35,7 +35,7 @@ object RenderRuntime {
     fun queueFor(episodeId: String): DefaultRenderQueue {
         val ep = episodeId.ifBlank { "default" }
         return queues.getOrPut(ep) {
-            DefaultRenderQueue(
+            val q = DefaultRenderQueue(
                 scope = appScope(),
                 videoProvider = AppGraph.video,
                 checkpointStore = AppGraph.checkpointStore,
@@ -204,6 +204,21 @@ object RenderRuntime {
                 // 暂时用占位，如果配置了图床服务则上传，否则透传让远端 400（由 ValidationError 捕获）
                 mediaUrlResolver = { uri -> AppGraph.uploadImageToCloud(uri) },
             )
+            // ★第十批：接线审计强制——critical 缺口（付费止损/质量闸门缺失）时，
+            // enqueueEpisode 会以 wiring_incomplete 可读原因拒绝启动付费路径；
+            // 任何未来重构漏掉接线，这里日志报错 + 渲染入口直接拦住，不再静默降级
+            // （F1「prompt恒空」类假完成的根治防线）。warn 仅日志提示。
+            q.enforceWiringAudit = true
+            val audit = q.wiringAudit()
+            if (audit.criticalItems.isNotEmpty()) {
+                android.util.Log.e("RenderRuntime", "★接线审计critical缺口（渲染将被拒）: " +
+                    audit.criticalItems.joinToString("；") { it.message })
+            }
+            if (audit.warnItems.isNotEmpty()) {
+                android.util.Log.w("RenderRuntime", "接线审计降级提示: " +
+                    audit.warnItems.joinToString("；") { it.message })
+            }
+            q
         }
     }
 

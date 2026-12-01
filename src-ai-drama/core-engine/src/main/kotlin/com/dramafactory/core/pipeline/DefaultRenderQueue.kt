@@ -46,54 +46,52 @@ class DefaultRenderQueue(
     /** 下载videoUrl到本地文件并返回(uri,size)；size必须>0才算completed */
     private val downloader: suspend (videoUrl: String, shotId: String) -> Pair<String, Long>,
     /** 轮询间隔策略：默认自适应30s→60s；测试可注入0 */
-    var pollIntervalMs: suspend (submittedAt: Long) -> Long = { _ ->
-        30_000L
-    },
+    var pollIntervalMs: suspend (submittedAt: Long) -> Long = WiringDefaults.POLL_INTERVAL,
     /** 提交prompt组装：shotId → (dialogue,narration,action+场景锚点)，由分镜层提供 */
     var shotPromptResolver: suspend (shotId: String) -> Triple<String, String, String> =
-        { _ -> Triple("", "", "") },
+        WiringDefaults.SHOT_PROMPT_RESOLVER,
     /** 首尾帧解析：shotId → (firstUri,lastUri) */
-    var shotKeyframeResolver: suspend (shotId: String) -> Pair<String?, String?> = { _ -> null to null },
+    var shotKeyframeResolver: suspend (shotId: String) -> Pair<String?, String?> = WiringDefaults.SHOT_KEYFRAME_RESOLVER,
     // v1.7.2：角色/场景资产参考图解析器（套用 pavo 锁脸逻辑）。给定 shotId 返回该镜
     // 应注入视频生成的资产参考图 URI 列表（角色主锚图为主），使角色长相跨镜一致。
-    var shotAssetImageResolver: suspend (shotId: String) -> List<String> = { _ -> emptyList() },
+    var shotAssetImageResolver: suspend (shotId: String) -> List<String> = WiringDefaults.SHOT_ASSET_IMAGE_RESOLVER,
     /** 第六轮：视频参考解析：shotId → referenceVideoUri（仅当模型标记支持时由上游填充） */
-    var shotReferenceVideoResolver: suspend (shotId: String) -> String? = { _ -> null },
+    var shotReferenceVideoResolver: suspend (shotId: String) -> String? = WiringDefaults.SHOT_REFERENCE_VIDEO_RESOLVER,
     // v1.8.0：质量三闸接线（对齐 pavo fidelity_gate + storyboard 六铁律 + shot_director 开场帧重渲染）
     /** 提交前保真闸数据：给定 shotId 返回编译好的分镜条目（含台词/资产/时长/beat/carry_over） */
-    var fidelityGateEntryProvider: suspend (shotId: String) -> StoryboardGate.Entry? = { _ -> null },
+    var fidelityGateEntryProvider: suspend (shotId: String) -> StoryboardGate.Entry? = WiringDefaults.FIDELITY_GATE_ENTRY,
     /** catalog 已批准资产集合（FidelityGate A.1 资产真实校验用） */
-    var catalogApprovedIdsProvider: suspend (episodeId: String) -> Set<String> = { _ -> emptySet() },
+    var catalogApprovedIdsProvider: suspend (episodeId: String) -> Set<String> = WiringDefaults.CATALOG_APPROVED_IDS,
     /** ★第二批 P0（B-G1）：严格目录模式。批准集合为空时也逐资产校验（fail-closed），
      *  防止「没有任何已批准资产」时整条资产校验被短路跳过。生产端（AppGraph 接线）置 true；
      *  默认 false 保持既有单测/旧调用行为。 */
     var catalogStrict: Boolean = false,
     /** ★v1.10：已拒绝（rejected）资产集合——质检拒绝的资产硬拦，不再进入渲染 */
-    var catalogRejectedIdsProvider: suspend (episodeId: String) -> Set<String> = { _ -> emptySet() },
+    var catalogRejectedIdsProvider: suspend (episodeId: String) -> Set<String> = WiringDefaults.CATALOG_REJECTED_IDS,
     /** ★v1.10：项目真实资产 ID 全集；null=未配置（退回仅 approved 判定） */
-    var catalogKnownIdsProvider: suspend (episodeId: String) -> Set<String>? = { _ -> null },
+    var catalogKnownIdsProvider: suspend (episodeId: String) -> Set<String>? = WiringDefaults.CATALOG_KNOWN_IDS,
     /** ★v1.10：未审核（pending）资产是否放行（warn 不阻断）。生产端置 true，避免旧资产把整集渲染全灭 */
     var allowUnreviewedAssets: Boolean = true,
     /** 整集六铁律是否未通过（读 shots.sb_check；有 error → 整集中止）。null=未配置(放行) */
-    var storyboardBlockedProvider: suspend (episodeId: String) -> Boolean? = { _ -> null },
+    var storyboardBlockedProvider: suspend (episodeId: String) -> Boolean? = WiringDefaults.STORYBOARD_BLOCKED,
     /** 开场帧重渲染（不去头改重渲染）：返回重渲染后首帧 URI；null=用原始 first（逃生开关） */
-    var openingFrameProvider: suspend (shotId: String) -> String? = { _ -> null },
+    var openingFrameProvider: suspend (shotId: String) -> String? = WiringDefaults.OPENING_FRAME,
     // v1.7.18：视频参数提供器（分辨率/帧数/帧率）。App 层从设置持久化读取，
     // null 表示用 VideoSubmitRequest 默认值。每镜提交前查询，改参数即时生效。
-    var videoParamsProvider: suspend (shotId: String) -> VideoParams? = { _ -> null },
+    var videoParamsProvider: suspend (shotId: String) -> VideoParams? = WiringDefaults.VIDEO_PARAMS,
     /** ★质量修复 B：场景连续性 / 镜头语言 / 镜头时长（来自 shots 表，供 prompt 与帧数使用） */
-    var shotSceneContextProvider: suspend (String) -> String = { "" },
-    var shotCinematicProvider: suspend (String) -> String = { "" },
-    var shotDurationProvider: suspend (String) -> Double = { 0.0 },
+    var shotSceneContextProvider: suspend (String) -> String = WiringDefaults.SHOT_SCENE_CONTEXT,
+    var shotCinematicProvider: suspend (String) -> String = WiringDefaults.SHOT_CINEMATIC,
+    var shotDurationProvider: suspend (String) -> Double = WiringDefaults.SHOT_DURATION,
     /** ★第五批 P0：空白分镜止损。台词/旁白/动作全空（孤儿镜、分镜文本丢失）时绝不提交付费任务。
      *  默认 false 保持既有单测行为；生产端（RenderRuntime）置 true。 */
     var blockEmptyPrompt: Boolean = false,
     /** ★第五批 P0：COMPLETED 但本地 clip 丢失时，用落库的远端 URL 重取（绝不重新提交付费任务） */
-    var recordedRemoteUrlOf: suspend (shotId: String) -> String? = { _ -> null },
+    var recordedRemoteUrlOf: suspend (shotId: String) -> String? = WiringDefaults.RECORDED_REMOTE_URL_OF,
     /** ★第五批 P0：轮询到成片 URL 时先落库（配合 recordedRemoteUrlOf，让付费 clip 可重新取回） */
-    var remoteUrlRecorder: suspend (shotId: String, videoUrl: String) -> Unit = { _, _ -> },
+    var remoteUrlRecorder: suspend (shotId: String, videoUrl: String) -> Unit = WiringDefaults.REMOTE_URL_RECORDER,
     /** ★第五批 P0：本地 clip 是否仍在（uri,size）；默认视为存在（单测无文件系统） */
-    var clipFileChecker: (uri: String, expectedSize: Long) -> Boolean = { _, _ -> true },
+    var clipFileChecker: (uri: String, expectedSize: Long) -> Boolean = WiringDefaults.CLIP_FILE_CHECKER,
     // v1.9.28：本地媒体 URI → 公网 URL（图床）。2.5 要求参考媒体公开可访问，
     // content:///file:///data: 必须先上传再提交。默认恒等透传（无图床/单测）。
     // 上传失败抛异常 → 本镜按 ValidationError 标 FAILED（可读原因），不烧钱提交。
@@ -120,6 +118,94 @@ class DefaultRenderQueue(
     /** ★第五批 P0：入队/剪枝/自愈串行化（旧实现无锁：两次 enqueue 竞争会各起 worker 重复提交付费） */
     private val enqueueMutex = Mutex()
 
+    /**
+     * ★第十批：接线审计强制开关。
+     * true 时 enqueueEpisode 在启动 worker 前跑 [wiringAudit]，任一 critical 缺口 →
+     * 立即 pause（可读原因 wiring_incomplete: ...），绝不进入付费路径；
+     * 生产接线（RenderRuntime.queueFor）置 true；单测/旧调用保持默认 false（零行为变化）。
+     */
+    var enforceWiringAudit: Boolean = false
+
+    /**
+     * ★第十批：接线审计（只读，不改变任何行为）。
+     * 逐注入点检查「是否仍为未接线默认值」（引用相等判定，默认实例见 [WiringDefaults]），
+     * 输出分级缺口清单：
+     * - critical：付费止损/质量闸门缺失（空白分镜止损关、六铁律/保真闸/资产目录未接、
+     *   严格目录关、付费资产 URL 不可追溯）——生产侧必须为 0；
+     * - warn：静默降级信号（锁脸/关键帧/镜头语言/自适应轮询未接等）——应可见但不拦付费。
+     * 新注入点加入本队列时：先加 [WiringDefaults] 哨兵 + 此处一条判定 + docs/WIRING-AUDIT.md 台账一行。
+     */
+    fun wiringAudit(): WiringAudit {
+        val items = mutableListOf<WiringAuditItem>()
+        fun add(code: String, critical: Boolean, message: String) {
+            items += WiringAuditItem(code, critical, message)
+        }
+        // ---------- critical：付费止损 / 质量闸门 ----------
+        if (!blockEmptyPrompt) {
+            add("blockEmptyPrompt", true, "空白分镜止损未开：孤儿镜（台词/旁白/动作全空）可能提交付费任务（生产端 RenderRuntime 置 true）")
+        }
+        if (shotPromptResolver === WiringDefaults.SHOT_PROMPT_RESOLVER && !blockEmptyPrompt) {
+            add("shotPromptResolver", true, "prompt 源未接线且空白止损未开：每镜 prompt 恒为固定中文配音指令（F1 病灶复发信号）")
+        }
+        if (fidelityGateEntryProvider === WiringDefaults.FIDELITY_GATE_ENTRY) {
+            add("fidelityGateEntry", true, "保真闸未接线：资产真实/台词逐字/时长镜序等 7 项校验全部跳过")
+        }
+        if (catalogApprovedIdsProvider === WiringDefaults.CATALOG_APPROVED_IDS) {
+            add("catalogApproved", true, "已批准资产目录未接线：A.1 资产真实校验无数据源")
+        }
+        if (!catalogStrict) {
+            add("catalogStrict", true, "严格目录关闭：批准集合为空时资产校验被短路（fail-open，第二批 P0 B-G1 决策要求生产置 true）")
+        }
+        if (storyboardBlockedProvider === WiringDefaults.STORYBOARD_BLOCKED) {
+            add("storyboardBlocked", true, "六铁律闸未接线：含 error 的分镜仍会整集提交")
+        }
+        if (recordedRemoteUrlOf === WiringDefaults.RECORDED_REMOTE_URL_OF ||
+            remoteUrlRecorder === WiringDefaults.REMOTE_URL_RECORDER
+        ) {
+            add("remoteUrlTrace", true, "远端成片 URL 未落库：付费资产不可追溯/不可重取/不可对账（healCompletedClips 失效）")
+        }
+        // ---------- warn：静默降级信号 ----------
+        if (catalogRejectedIdsProvider === WiringDefaults.CATALOG_REJECTED_IDS) {
+            add("catalogRejected", false, "已拒绝资产集合未接线：QC 拒绝的资产可能混入参考图")
+        }
+        if (catalogKnownIdsProvider === WiringDefaults.CATALOG_KNOWN_IDS) {
+            add("catalogKnown", false, "资产全集未接线：LLM 编造资产 ID 无法识别")
+        }
+        if (shotAssetImageResolver === WiringDefaults.SHOT_ASSET_IMAGE_RESOLVER) {
+            add("shotAssetImage", false, "锁脸参考图未接线：角色长相跨镜可能漂移")
+        }
+        if (shotKeyframeResolver === WiringDefaults.SHOT_KEYFRAME_RESOLVER) {
+            add("shotKeyframe", false, "关键帧未接线：全部走文生视频（无首尾帧锚定）")
+        }
+        if (openingFrameProvider === WiringDefaults.OPENING_FRAME) {
+            add("openingFrame", false, "开场帧重渲染未接线（逃生开关：直接用最原始首帧）")
+        }
+        if (shotReferenceVideoResolver === WiringDefaults.SHOT_REFERENCE_VIDEO_RESOLVER) {
+            add("shotReferenceVideo", false, "视频参考未接线（仅模型标记支持时有意义）")
+        }
+        if (videoParamsProvider === WiringDefaults.VIDEO_PARAMS) {
+            add("videoParams", false, "视频参数未接线：分辨率/帧数用模型默认值（设置页调整不生效）")
+        }
+        if (shotSceneContextProvider === WiringDefaults.SHOT_SCENE_CONTEXT ||
+            shotCinematicProvider === WiringDefaults.SHOT_CINEMATIC
+        ) {
+            add("sceneCinematic", false, "场景锚点/镜头语言未接线：prompt 只剩台词+动作（质量修复 B 回退信号）")
+        }
+        if (shotDurationProvider === WiringDefaults.SHOT_DURATION) {
+            add("shotDuration", false, "镜头时长未接线：帧数回落默认值（质量修复 F 回退信号）")
+        }
+        if (clipFileChecker === WiringDefaults.CLIP_FILE_CHECKER) {
+            add("clipFileChecker", false, "clip 存在性检查未接线：COMPLETED 自愈（本地丢失重取）不生效")
+        }
+        if (mediaUrlResolver === com.dramafactory.core.provider.MediaUrlResolver.IDENTITY) {
+            add("mediaUrlResolver", false, "图床未接线：本地 content:///file:///data: URI 直传远端（提交 400，不烧钱但出片失败）")
+        }
+        if (pollIntervalMs === WiringDefaults.POLL_INTERVAL) {
+            add("pollInterval", false, "自适应轮询未接线：恒定30s（F10 回退信号，后台流量高于 PRD 指标）")
+        }
+        return WiringAudit(items)
+    }
+
     /** P1-4：取回失败重试退避上限（指数退避封顶） */
     companion object {
         /** 由镜头时长（秒, 24fps）换算 Agnes 合法帧数 8n+1（clamp 9..441）；时长非法返回 null。 */
@@ -145,6 +231,19 @@ class DefaultRenderQueue(
         // ★第五批 P0：入队/剪枝/自愈/重建 worker 全部串行化（旧实现无锁，双击「开始渲染」
         // 会两个 worker 并行抢同一 PENDING 镜 → 同一镜重复提交、重复扣费）。
         enqueueMutex.withLock {
+            // ★第十批：接线审计强制（enforceWiringAudit=true，生产接线开启）——critical 缺口 →
+            // 立即以可读原因 pause 并 return，绝不进入付费路径。三条付费入口
+            // （手动渲染 / AI 管线 / 开机恢复）全部经此方法，一闸管住。单测默认 false，零行为变化。
+            if (enforceWiringAudit) {
+                val gaps = wiringAudit().criticalItems
+                if (gaps.isNotEmpty()) {
+                    paused = true
+                    pausedReason = "wiring_incomplete: " + gaps.joinToString("；") { it.message }
+                    updateSnapshot(episodeId)
+                    _state.value = _state.value.copy(running = false)
+                    return@withLock
+                }
+            }
             // ★第五批 P0：空分镜不得启动 worker。旧实现会对着历史 render_tasks 的 PENDING/SUBMITTING
             // 行继续跑（用户看到「清空队列后开始渲染没反应/反而重提旧任务」的根因之一）。
             if (shots.isEmpty()) {
