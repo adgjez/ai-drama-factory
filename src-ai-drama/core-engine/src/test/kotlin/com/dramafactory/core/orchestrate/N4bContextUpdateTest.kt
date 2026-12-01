@@ -24,7 +24,8 @@ class N4bContextUpdateTest {
         override fun streamChat(req: ChatRequest): Flow<String> = flowOf(reply)
     }
 
-    private val scriptAct = "好的 [ACT] set_script | text=${"x".repeat(120)}"
+    // ★[ACT] 标记必须独立成行（parseActions 按行匹配 startsWith(MARK)）——正文后另起一行
+    private val scriptAct = "好的\n[ACT] set_script | text=${"x".repeat(120)}"
 
     @Test
     fun `无项目上下文时 set_script 被挡；updateContext 后同实例放行且带上新项目（N-4b）`() = runBlocking {
@@ -51,7 +52,7 @@ class N4bContextUpdateTest {
     fun `updateContext 保留幂等键去重集合（只换项目与集）（N-4b）`() = runBlocking {
         var blockedCount = 0
         val sa = StreamingAssistant(
-            fakeProvider("x [ACT] gen_shots | idempotencyKey=K1"),
+            fakeProvider("x\n[ACT] gen_shots | idempotencyKey=K1"),
             "fake",
             envelopeHandler = { env -> ActionResult(env.actionId, ActionStatus.SUCCEEDED, "ok") },
             idempotencyStore = FakeIdempotencyStore(),
