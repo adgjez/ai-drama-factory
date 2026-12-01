@@ -2,6 +2,8 @@ plugins {
     kotlin("jvm")
     id("org.jetbrains.compose")
     kotlin("plugin.compose")
+    // ★F7：任务状态落盘用 @Serializable（kotlinx.serialization 编译器插件，与 core-engine 同版本）
+    kotlin("plugin.serialization")
 }
 
 group = "com.dramafactory"
@@ -20,6 +22,8 @@ dependencies {
     implementation("io.ktor:ktor-client-okhttp:$ktorVer")
     implementation("io.ktor:ktor-client-content-negotiation:$ktorVer")
     implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVer")
+    // ★F7：任务状态落盘（@Serializable DTO → kotlinx-serialization-json，与 core-engine 同版本）
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     // 测试
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

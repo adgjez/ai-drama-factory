@@ -32,6 +32,11 @@ jobs:
       - name: Run core-engine tests
         run: ./gradlew :core-engine:test --no-daemon
 
+      # ★桌面端编译门：:desktop 此前不在任何 CI job 里（假绿盲区——桌面代码坏了照样合主干）。
+      # 只编译+冒烟测试（无网络/无 key 可跑）；渲染真链路需真实 Agnes Key，属真机/真密钥验证项。
+      - name: Compile desktop + run desktop smoke test
+        run: ./gradlew :desktop:compileKotlinJvm :desktop:test --no-daemon
+
       - name: Assert declared @Test count == executed count
         run: |
           DECLARED=$(grep -rhoE '^\s*@Test' core-engine/src/test | wc -l | tr -d ' ')

@@ -84,7 +84,10 @@ fun App() {
                                     history = history + Turn("ai", reply)
                                     if (a.lastAiWantsGenerate()) {
                                         running = true; status = "流水线运行中…"
-                                        runPipeline(a.resolveScript()) { _, path -> status = path ?: status; filmPath = path; running = false }
+                                        runPipeline(a.resolveScript(), { p -> status = p }, { _, path, err ->
+                                            if (err != null) status = "❌ $err" else { filmPath = path; status = "成片已生成" }
+                                            running = false
+                                        })
                                     }
                                 }
                             }
@@ -110,7 +113,10 @@ fun App() {
                     agent?.resolveScript()?.let { script ->
                         if (script.length >= 100) {
                             running = true; status = "流水线运行中…"
-                            runPipeline(script) { _, path -> status = path ?: status; filmPath = path; running = false }
+                            runPipeline(script, { p -> status = p }, { _, path, err ->
+                                if (err != null) status = "❌ $err" else { filmPath = path; status = "成片已生成" }
+                                running = false
+                            })
                         } else status = "❌ 剧本太短（需≥100字）"
                     }
                 }
@@ -128,15 +134,58 @@ fun App() {
     }
 }
 
-private fun runPipeline(script: String, onDone: (String?, String?) -> Unit) {
+/**
+ * ★F7（真实渲染闭环）：流水线五阶段（含真实 Agnes 视频提交）完成后，渲染在后台进行
+ * （轮询→下载→合成，DesktopAppGraph.startTaskPolling）。本函数每 30s 刷新进度状态，
+ * 直到成片合成成功 / 全部任务终态（诚实报告失败）/ 4 小时超时（任务后台继续，重启桌面端续轮询）。
+ * @param onProgress 进度行（渲染 x/y 完成 · n 进行中 · m 失败）
+ * @param onDone (episodeId, 成片路径|null, 失败/超时可读原因|null)
+ */
+private fun runPipeline(
+    script: String,
+    onProgress: (String) -> Unit,
+    onDone: (String?, String?, String?) -> Unit,
+) {
     val orch: DefaultAiOrchestrator = DesktopAppGraph.aiOrchestrator
     runBlocking {
         val res = orch.run(script, brief = null)
-        res.onSuccess {
-            val ep = it.episodeId
-            val film = DesktopAppGraph.composeFilmIfReady(ep)
-            onDone(ep, film?.absolutePath)
-        }.onFailure { onDone(null, null) }
+        res.onFailure { e ->
+            onDone(null, null, "流水线失败：${e.message}")
+            return@runBlocking
+        }
+        val ep = res.getOrThrow().episodeId
+        val deadline = System.currentTimeMillis() + 4 * 60 * 60_000L
+        var film: File? = null
+        while (film == null) {
+            val tasks = DesktopAppGraph.renderTasksOf(ep)
+            if (tasks.isEmpty()) {
+                onDone(ep, null, "无渲染任务（分镜为空）")
+                return@runBlocking
+            }
+            val pending = tasks.count { it.state == "SUBMITTED" }
+            val done = tasks.count { it.state == "COMPLETED" }
+            val failed = tasks.count { it.state == "FAILED" }
+            if (pending == 0) {
+                // 全部终态：合成（仅 COMPLETED 真实 clip）；失败/空则诚实报告
+                film = DesktopAppGraph.composeFilmIfReady(ep)
+                if (film == null) {
+                    val reasons = tasks.filter { it.state == "FAILED" }
+                        .map { it.failReason ?: "unknown" }.distinct()
+                    val msg = if (failed > 0)
+                        "渲染未完成：$failed/${tasks.size} 镜失败（${reasons.joinToString("；")}），未合成成片；可修复后重跑流水线重提失败镜"
+                    else "合成失败：无可用 COMPLETED clip（$done/$tasks.size 完成）"
+                    onDone(ep, null, msg)
+                    return@runBlocking
+                }
+            }
+            if (System.currentTimeMillis() > deadline) {
+                onDone(ep, null, "渲染超时（4小时）：$pending 镜仍在生成。任务后台继续，重启桌面端自动续轮询（已付费不重提）")
+                return@runBlocking
+            }
+            onProgress("渲染 ${done}/${tasks.size} 完成 · $pending 进行中 · $failed 失败（全部完成后自动合成成片）")
+            kotlinx.coroutines.delay(30_000)
+        }
+        onDone(ep, film.absolutePath, null)
     }
 }
 

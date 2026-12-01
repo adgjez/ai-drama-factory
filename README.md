@@ -61,6 +61,10 @@ src-ai-drama/
 ## 构建
 
 > 当前版本 v1.9.45（versionCode 115），minSdk 29 / targetSdk 34。
+> 仓库顶层说明：`src-ai-drama/` 是唯一软件项目（Android 应用 + 纯 Kotlin 引擎 + 桌面端）；
+> `docs/`、`reports/`、`tasks/` 为共享工作区保留的历史记录（PRD/架构/评审/任务卡）。
+> 2026-12 清理：已删除废弃的 `src/`（T001「Agent团队」本地 llama.cpp 框架，无 native 永远无法推理）
+> 与 `tests/`（硬编码 Linux 绝对路径的独立验收工程）——来龙去脉见 `docs/HANDOVER.md` §2.0。
 
 ```bash
 cd src-ai-drama

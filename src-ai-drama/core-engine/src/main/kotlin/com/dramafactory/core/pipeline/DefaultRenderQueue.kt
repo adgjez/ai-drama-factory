@@ -566,7 +566,14 @@ class DefaultRenderQueue(
 
     override fun cancelShot(shotId: String) { cancelledShots += shotId }
 
-    override suspend fun pause() { paused = true; pausedReason = "manual" }
+    override suspend fun pause() {
+        paused = true
+        // ★批次：手动暂停是「对已暂停队列的 no-op」，不得覆盖既有暂停原因。
+        // 旧实现无条件 pausedReason="manual"：若队列正停在 budget_exceeded（或 401/storyboard_gate），
+        // 会被降级成 manual → 随后 resume(confirmedByUser=false) 绕过预算确认流（P1-5 语义被踩）。
+        // 现仅当「当前非暂停态（reason=null）」时置 manual；已暂停则保持更严重的既有原因。
+        if (pausedReason == null) pausedReason = "manual"
+    }
 
     suspend fun pause(reason: String) { paused = true; pausedReason = reason }
 
