@@ -60,7 +60,7 @@ class N3N1RegressionTest {
         override suspend fun pollResult(taskId: String): PollResult = PollResult.Completed("http://x/$taskId.mp4")
     }
 
-    private suspend fun awaitState(timeoutMs: Long = 8_000, cond: () -> Boolean) {
+    private suspend fun awaitState(timeoutMs: Long = 8_000, cond: suspend () -> Boolean) {
         withTimeout(timeoutMs) { while (!cond()) delay(20) }
     }
 
