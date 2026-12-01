@@ -30,7 +30,7 @@ class N4ProjectRefTest {
     }
 
     @Test
-    fun `垃圾字符串（名字+下划线拼接/不存在）返回 null —— 绝不接受`() = runBlocking {
+    fun `垃圾字符串（名字拼接或不存在的名字）返回 null —— 绝不接受`() = runBlocking {
         assertNull(resolveProjectRef("真机冒烟_ep1", byId, list))
         assertNull(resolveProjectRef("不存在的项目", byId, list))
     }
