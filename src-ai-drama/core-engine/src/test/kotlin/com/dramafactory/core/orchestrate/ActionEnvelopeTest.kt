@@ -173,4 +173,25 @@ class ActionEnvelopeTest {
         assertEquals("WRITE_FAILED", r.errorCode)
         assertEquals(listOf("asset:a1"), r.entityRefs)
     }
+
+    // ---------- ★N-4：open_project 接受项目名（LLM 通常只知道名字，app 端解析成 UUID） ----------
+
+    @Test
+    fun `open_project 带 id 参数（名字或UUID均可）通过校验（N-4）`() {
+        val decoded = decodeEnvelope(ActionIntent("open_project", mapOf("id" to "雪夜镖局")), ActionContext(projectId = "p_1"))
+        val ok = assertIs<DecodedAction.Ok>(decoded)
+        assertEquals("雪夜镖局", ok.envelope.args["id"])
+    }
+
+    @Test
+    fun `open_project 带 name 参数也通过校验（N-4）`() {
+        val decoded = decodeEnvelope(ActionIntent("open_project", mapOf("name" to "雪夜镖局")), ActionContext(projectId = "p_1"))
+        assertIs<DecodedAction.Ok>(decoded)
+    }
+
+    @Test
+    fun `open_project 三参全缺仍 fail-closed 拒绝（N-4）`() {
+        val decoded = decodeEnvelope(ActionIntent("open_project", mapOf()), ActionContext(projectId = "p_1"))
+        assertIs<DecodedAction.Rejected>(decoded)
+    }
 }

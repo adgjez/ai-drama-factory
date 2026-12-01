@@ -83,7 +83,7 @@ class StoryboardViewModel(private val episodeId: String) : ViewModel() {
         }.getOrNull()
         if (script.isNullOrBlank()) {
             _state.value = _state.value.copy(generating = false,
-                message = "本集没有剧本文本。请回项目导入剧本，或到资产页粘贴。")
+                message = "本集没有剧本文本。请回「项目」页新建项目时勾选「使用粘贴内容」导入剧本，或让 AI 助手把剧本存到当前项目（注意确认回显的项目名与你想要的一致）。")
             return@launch
         }
         // LLM 前置判断：引擎未就绪/key 未配置不发起网络

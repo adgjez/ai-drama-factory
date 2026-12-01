@@ -194,6 +194,11 @@ class AiAssistantViewModel : ViewModel() {
             }
             "set_script" -> {
                 val pid = projectId ?: return "（请先建或打开一个项目）"
+                // ★N-4：写前校验项目真实存在（上下文被名字字符串污染时，绝不往幻影 episode 写还报成功）
+                val proj = withContext(Dispatchers.IO) { dao.project(pid) }
+                if (proj == null) {
+                    return "（当前上下文项目 $pid 不存在（上下文可能被污染——曾用项目名当 UUID）。本次未写入。请先 open_project 切到真实项目再存剧本。）"
+                }
                 val text = act.param("text") ?: act.param("script") ?: return "（请给我剧本文本，例如 text=…）"
                 val eid = "${pid}_ep1"
                 val cur = withContext(Dispatchers.IO) { dao.episode(eid) }
@@ -201,13 +206,23 @@ class AiAssistantViewModel : ViewModel() {
                     cur?.copy(script_json = text.take(100_000)) ?: com.dramafactory.app.data.EpisodeEntity(
                         episode_id = eid, project_id = pid, ep_no = 1, script_json = text.take(100_000)),
                     "set_script", expectedScript = text.take(100_000))
-                "已把剧本存入项目（${text.length}字）"
+                "已把剧本存入项目「${proj.name}」（$pid，第1集，${text.length}字）"
             }
             "open_project" -> {
-                val id = act.param("id") ?: act.param("projectId") ?: return null
-                currentProjectId = id
-                currentEpisodeId = "${id}_ep1"
-                "已切换到项目：$id"
+                // ★N-4（真机实测发现）：LLM 常只知道项目名、不知道 UUID。旧行为把 id 原样写进
+                // currentProjectId → 上下文被名字字符串污染 → set_script 往幻影 episode 写还报"已保存"。
+                // 现在：接受 名字/UUID，解析到真实项目才切换；找不到 → 明确拒绝并列出现有项目。
+                val raw = act.param("id") ?: act.param("projectId") ?: act.param("name")
+                val proj = withContext(Dispatchers.IO) {
+                    resolveProjectRef(raw, byId = { dao.project(it) }, allProjects = dao.listProjects())
+                }
+                if (proj == null) {
+                    val names = withContext(Dispatchers.IO) { dao.listProjects().map { it.name } }
+                    return "（找不到匹配「${raw?.trim() ?: ""}」的项目，本次未切换。现有项目：${names.joinToString("、")}。请用项目名或 UUID 指定。）"
+                }
+                currentProjectId = proj.project_id
+                currentEpisodeId = "${proj.project_id}_ep1"
+                "已切换到项目：${proj.name}（${proj.project_id}）"
             }
             "test_drama" -> {
                 val name = act.param("name")?.trim().takeUnless { it.isNullOrBlank() } ?: "测试短剧"
@@ -880,4 +895,20 @@ private fun ThinkingBubbleLocal() {
             }
         }
     }
+}
+
+/**
+ * ★N-4（真机实测回归）：项目引用解析——接受 真实 UUID 或 项目名；返回真实项目，找不到返回 null。
+ * 纯函数（快照参数，byId 注入），JVM 可回归测试。
+ * 病灶：LLM 把项目名当 UUID 直灌 currentProjectId → 后续 set_script 写幻影 episode 还报"已保存"。
+ */
+internal suspend fun resolveProjectRef(
+    raw: String?,
+    byId: suspend (String) -> com.dramafactory.app.data.ProjectEntity?,
+    allProjects: List<com.dramafactory.app.data.ProjectEntity>,
+): com.dramafactory.app.data.ProjectEntity? {
+    if (raw.isNullOrBlank()) return null
+    val t = raw.trim()
+    byId(t)?.let { return it }
+    return allProjects.firstOrNull { it.name == t }
 }

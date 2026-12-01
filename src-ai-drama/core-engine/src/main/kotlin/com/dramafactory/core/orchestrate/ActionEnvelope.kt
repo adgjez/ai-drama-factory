@@ -156,7 +156,7 @@ private fun validationError(intent: ActionIntent, context: ActionContext): Strin
         "new_project" -> if (p("name").isNullOrBlank()) "name" else null
         "set_script" -> if (p("text").isNullOrBlank() && p("script").isNullOrBlank()) "text" else null
         "test_drama" -> if (p("script").isNullOrBlank() && p("text").isNullOrBlank()) "script" else null
-        "open_project" -> if (p("id").isNullOrBlank()) "id" else null
+        "open_project" -> if (p("id").isNullOrBlank() && p("projectId").isNullOrBlank() && p("name").isNullOrBlank()) "id" else null
         "generate" -> if (p("assetId").isNullOrBlank()) "assetId" else null
         "edit_asset" ->
             if (p("assetId").isNullOrBlank()) "assetId"
