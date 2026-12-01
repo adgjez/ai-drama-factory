@@ -19,6 +19,11 @@ class FfmpegAssembler(
     private val executor: (args: List<String>) -> Pair<Int, String> = ::execFfmpeg,
     private val isAndroid: Boolean = false,
     private val timeoutWarnMs: Long = 10 * 60_000L,
+    /** ★P2-1 修复：同规格探测（ffprobe）。返回 (width,height,fps)，null=探测不可用/失败。
+     *  旧版 allSameSpec 是「文件非空即同规格」的失真桩：混合规格走快路径 concat copy
+     *  必然失败再回落归一化，白烧一次失败。接入 prober 后：任一镜探测不到 → 不走快路径（安全侧偏慢，
+     *  绝不把混合规格当同规格）；全部探到且一致 → 快路径。 */
+    private val specProber: (File) -> Triple<Int, Int, Int>? = { null },
 ) {
 
     enum class Strategy(val label: String) {
@@ -79,8 +84,16 @@ class FfmpegAssembler(
         else AssembleResult.Failure(Strategy.SEGMENTED, "三级策略均失败：${r2.second.take(200)}")
     }
 
-    /** 同规格判定桩：真实探测需ffprobe；MVP按文件尺寸近似+显式声明。生产接入FFmpegKit probe */
-    private fun allSameSpec(clips: List<File>): Boolean = clips.all { it.length() > 0 }
+    /** ★P2-1 修复：同规格判定诚实化。
+     *  - 有任一镜非空但探测不可用（specProber 返回 null）→ 判「非同规格」，走归一化（宁可慢不可错）；
+     *  - 全部探测成功且 (width,height,fps) 一致 → 快路径 concat copy；
+     *  - 旧实现「只要非空就判同规格」的失真桩已删除。 */
+    private fun allSameSpec(clips: List<File>): Boolean {
+        if (clips.any { !it.exists() || it.length() <= 0 }) return false
+        val specs = clips.map { specProber(it) }
+        if (specs.any { it == null }) return false
+        return specs.all { it == specs.first() }
+    }
 
     // ============ 成片色彩统一（对齐 pavo color_grade：统一色彩分级）============
     // G 子模块：对所有镜应用统一色彩分级，保证全片光照/色调一致。
@@ -134,13 +147,27 @@ class FfmpegAssembler(
     }
 
     companion object {
-        /** JVM命令行ffmpeg执行器（测试桩/服务器调试用） */
-        fun execFfmpeg(args: List<String>): Pair<Int, String> {
+        /** ★P2-2 修复：JVM 命令行 ffmpeg 单条命令默认执行超时（与端上 MovieAssembler 30 分钟 latch 同量级）。
+         *  旧实现 waitFor() 无界：ffmpeg 卡死（坏源/编码挂起）→ 整个 JVM 永久挂起。 */
+        const val EXEC_TIMEOUT_MS = 30 * 60_000L
+
+        /** JVM命令行ffmpeg执行器（测试桩/服务器调试用）。★P2-2：输出读取与等待均有界。 */
+        fun execFfmpeg(args: List<String>, timeoutMs: Long = EXEC_TIMEOUT_MS): Pair<Int, String> {
             val proc = ProcessBuilder(listOf("ffmpeg") + args)
                 .redirectErrorStream(true).start()
-            val out = proc.inputStream.bufferedReader().readText()
-            proc.waitFor()
-            return proc.exitValue() to out.takeLast(2000)
+            // P2-2：输出在独立守护线程读取（否则 readText 本身会先于 waitFor 挂死），主线程带超时等待
+            val outRef = java.util.concurrent.atomic.AtomicReference("")
+            val reader = Thread {
+                try { outRef.set(proc.inputStream.bufferedReader().readText()) } catch (e: Exception) { /* 进程被杀/流关闭 */ }
+            }.apply { isDaemon = true; start() }
+            val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                reader.join(2_000)
+                return -1 to "ffmpeg timeout: ${timeoutMs}ms 内未结束，已强杀。stderr尾部=${outRef.get().takeLast(500)}"
+            }
+            reader.join()
+            return proc.exitValue() to outRef.get().takeLast(2000)
         }
     }
 }

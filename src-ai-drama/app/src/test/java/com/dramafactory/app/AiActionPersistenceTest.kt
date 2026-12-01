@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 class AiActionPersistenceTest {
 
     /**
-     * 与 AiAssistant.run_pipeline / AiPipelinePage.launchPipeline 完全一致的完成判定：
+     * 与 AiAssistant.run_pipeline 完全一致的完成判定：
      * 必须同时满足外层 Result 成功 且 PipelineRun.success==true，否则按失败处理。
      */
     private fun isPipelineCompleted(res: Result<AiOrchestrator.PipelineRun>): Boolean =

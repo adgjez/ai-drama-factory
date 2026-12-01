@@ -135,6 +135,10 @@ class DefaultRenderQueue(
         /** ★F5 修复：取回失败重试次数上限。达到上限后保持 SUBMITTED 退出本 repoll，
          *  避免已付费镜头因缓存目录不可写等原因「永久空转」（下次 recoverOnBoot 经 pendingRepoll 重试一次）。 */
         const val FETCH_RETRY_MAX = 8
+        /** ★N-3 修复：completed 但 url 为空的轮询重试上限。旧链路空 url 直接进 downloader，
+         *  失败后保持 SUBMITTED，每次重启经 pendingRepoll 再空转一轮——已付费镜头「永久僵尸」。
+         *  现给 API 少量重轮询机会（url 可能随后被服务端补齐），超上限转 FAILED 终态（可读原因）。 */
+        const val URL_MISS_MAX = 3
     }
 
     override suspend fun enqueueEpisode(episodeId: String, shots: List<ShotMeta>) {
@@ -265,12 +269,15 @@ class DefaultRenderQueue(
         val projectId = projectIdOf(episodeId)
         try {
             // 预算闸门：将超上限 → 队列暂停等待用户确认
-            // P1-5：用户已对budget_exceeded显式确认 → 放行本次提交（确认后复位，防无限越权）
+            // P1-5：用户已对budget_exceeded显式确认 → 放行本次提交。
+            // ★N-1 修复：放行位不再在此处无条件复位（旧实现在过闸门后立刻 budgetConfirmed=false，
+            // 即使该镜随后被 fidelity 闸/空白分镜/六铁律拦下而未真正提交，确认也被白白吃掉 → 用户要为
+            // 每个没烧钱的镜反复确认）。现改为：仅在提交真正成功（markSubmitted）后消费确认位，
+            // 一次确认恰好对应一笔成功付费提交，方向仍是 fail-safe（后续镜仍会暂停）。
             if (!budgetGuard.canSubmit(projectId) && !budgetConfirmed) {
                 pause("budget_exceeded")
                 return
             }
-            budgetConfirmed = false
             // ★第五批 P0：SUBMITTING 意图已移到所有校验之后、submitVideo 之前。
             // 旧实现先落 SUBMITTING 再跑闸门：闸门拦截 / storyboard_gate 暂停会留下卡死的 SUBMITTING，
             // 恢复时被误判为「已提交结果未知→需对账」，用户看到莫名的待对账镜。
@@ -365,6 +372,8 @@ class DefaultRenderQueue(
             )
             // ★P0-1生死线第二步：HTTP 2xx/video_id一返回就【同步落库】，且这是拿到id后的第一个动作
             checkpointStore.markSubmitted(shotId, taskId)
+            // ★N-1：确认位在此（提交真正成功、付费已发生）才消费，未成功提交的镜不消耗用户确认
+            budgetConfirmed = false
             submittedAtMap[shotId] = System.currentTimeMillis()
             budgetGuard.consumeSubmitted(projectId)
             repoll(shotId, taskId)
@@ -396,6 +405,7 @@ class DefaultRenderQueue(
     private suspend fun repoll(shotId: String, taskId: String) {
         var fetchBackoff = FETCH_RETRY_BASE_MS
         var fetchFails = 0
+        var urlMisses = 0
         while (!paused && shotId !in cancelledShots) {
             val r = try {
                 videoProvider.pollResult(taskId)
@@ -409,6 +419,22 @@ class DefaultRenderQueue(
             }
             when (r) {
                 is PollResult.Completed -> {
+                    // ★N-3 修复：completed 但 url 为空——旧实现把空 url 交给 downloader，
+                    // 取回失败后保持 SUBMITTED，重启后经 pendingRepoll 无限空转（已付费镜头永久僵尸）。
+                    // 现给服务端少量重轮机会（url 可能随后补齐），超上限转 FAILED 终态。
+                    if (r.videoUrl.isBlank()) {
+                        urlMisses++
+                        if (urlMisses >= URL_MISS_MAX) {
+                            checkpointStore.markFailed(
+                                shotId,
+                                "completed_no_url: 供应商任务已完成（已计费）但 ${URL_MISS_MAX} 次轮询仍无成片URL，无法取回结果；请重试该镜或联系支持"
+                            )
+                            return
+                        }
+                        delay(pollIntervalMs(submittedAtMap[shotId] ?: 0L))
+                        continue
+                    }
+                    urlMisses = 0
                     // ★第五批 P0：先落库远端成片 URL（付费资产可追溯/可重取），再下载本地 clip
                     runCatching { remoteUrlRecorder(shotId, r.videoUrl) }
                     try {

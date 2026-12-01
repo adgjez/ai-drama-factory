@@ -42,6 +42,13 @@ object RenderRuntime {
                 budgetGuard = AppGraph.budgetGuard,
                 downloader = { videoUrl, shotId -> downloadClip(videoUrl, shotId) },
                 projectIdOf = { e -> e.substringBeforeLast("_ep") },
+                // ★第九批 F10：自适应轮询间隔接线（PRD F09 / 架构§7.1）——初期30s、提交10分钟后降为60s。
+                // 旧链路该参数保持默认恒定30s，AgnesProvider.adaptivePollInterval 是死代码；
+                // 后台长时间轮询流量按 PRD 指标减半。非 Agnes 供应商（kling/jimeng等）维持恒定30s。
+                pollIntervalMs = { submittedAt ->
+                    val p = AppGraph.video
+                    if (p is com.dramafactory.core.provider.AgnesProvider) p.adaptivePollInterval(submittedAt) else 30_000L
+                },
                 // ★F1 修复：从 shots 表读该镜的 dialogue/narration/action 组装真实提交 prompt。
                 // 旧实现未给 shotPromptResolver 接线 → 每镜 prompt 恒为「全程使用中文普通话配音」
                 // （与剧本无关，烧真钱出随机画面）。shotId 形如 "{episodeId}_shot{n}"，

@@ -111,11 +111,47 @@ class QueueAssemblerTest {
         val dir = createTempDir()
         val clips = (1..3).map { File(dir, "$it.mp4").apply { writeBytes(ByteArray(16)) } }
         val out = File(dir, "final.mp4")
-        val asm = FfmpegAssembler(executor = { args ->
-            if (args.contains("-c") && args.contains("copy")) { out.writeBytes(ByteArray(1024)); 0 to "" } else 1 to ""
-        })
+        // ★P2-1：快路径现在需要 specProber 证明各镜同规格（旧「非空即同规格」桩已删）
+        val asm = FfmpegAssembler(
+            executor = { args ->
+                if (args.contains("-c") && args.contains("copy")) { out.writeBytes(ByteArray(1024)); 0 to "" } else 1 to ""
+            },
+            specProber = { Triple(720, 1280, 24) },
+        )
         val r = asm.assemble(clips, out)
         assertTrue(r is FfmpegAssembler.AssembleResult.Success && r.strategy == FfmpegAssembler.Strategy.CONCAT_COPY)
+    }
+
+    @Test
+    fun `P2-1回归_混合规格不走快路径`() {
+        val dir = createTempDir()
+        val clips = (1..3).map { File(dir, "$it.mp4").apply { writeBytes(ByteArray(16)) } }
+        val out = File(dir, "final.mp4")
+        var sawConcatCopy = false
+        var sawNormalize = false
+        val asm = FfmpegAssembler(
+            executor = { args ->
+                when {
+                    // 归一化路径：输出目标是最后一个参数（*_norm.mp4）
+                    args.any { it.contains("_norm") } -> {
+                        sawNormalize = true
+                        File(args.last()).writeBytes(ByteArray(1024)); 0 to ""
+                    }
+                    // 快路径 concat copy（混规格下必须放弃，但 fake 仍能执行它）
+                    args.contains("copy") -> {
+                        sawConcatCopy = true
+                        out.writeBytes(ByteArray(1024)); 0 to ""
+                    }
+                    else -> 1 to ""
+                }
+            },
+            // 第一镜规格与其余不同 → 快路径必须放弃（宁可归一化慢，不可混规格 copy）
+            specProber = { f -> if (f.name == "1.mp4") Triple(448, 832, 24) else Triple(720, 1280, 24) },
+        )
+        val r = asm.assemble(clips, out)
+        assertFalse(sawConcatCopy, "混合规格绝不允许走 concat copy 快路径")
+        assertTrue(sawNormalize, "应走归一化路径")
+        assertEquals(FfmpegAssembler.Strategy.NORMALIZE, (r as FfmpegAssembler.AssembleResult.Success).strategy)
     }
 
     @Test
