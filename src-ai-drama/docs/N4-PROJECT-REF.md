@@ -43,3 +43,11 @@
 - 幻影数据行：Room `episodes` 表可能残留 `project_id="真机冒烟"`（名字串）的孤儿行（UI 不可见；
   删除真实项目不会级联到它）——不影响功能，下批可加启动清理。
 - 「使用粘贴内容」开关未点时静默忽略粘贴文本：应改为「粘贴框非空则默认勾选」或创建后提示。
+
+## N-4b（同批追加修复）：助手上下文热更
+
+**真机复现**（新包）：`new_project` 成功后，同批/次轮的 `set_script` 仍被信封挡下「缺少项目上下文」——
+根因：`StreamingAssistant` 被 App 缓存复用，`actionContext` 构建时一次性捕获（当时无项目），
+`new_project` 执行虽更新了 `currentProjectId`，但助手实例里的上下文永远是旧值。
+修复：`StreamingAssistant.actionContext` 改 var + `updateContext()`（保留幂等键去重集）；
+App 每次发消息前热更。回归锁：`N4bContextUpdateTest`（×2：热更后放行+带新 id；幂等键跨上下文保留）。

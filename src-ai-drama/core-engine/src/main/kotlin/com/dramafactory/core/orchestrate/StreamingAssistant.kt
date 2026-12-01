@@ -19,12 +19,18 @@ class StreamingAssistant(
      */
     private val envelopeHandler: suspend (ActionEnvelope) -> ActionResult =
         { env -> ActionResult(env.actionId, ActionStatus.SUCCEEDED, "") },
-    /** 动作上下文（当前项目/集 + 幂等键去重集合），由 App 层在构建时注入。 */
-    private val actionContext: ActionContext = ActionContext(),
+    /** 动作上下文（当前项目/集 + 幂等键去重集合），由 App 层在构建时注入。
+     *  ★N-4b：改 var + [updateContext] 热更——否则 App 只构造一次本类（缓存复用），
+     *  切项目/建项目后旧上下文一直卡死 set_script 等 CONTEXT_REQUIRED 动作（真机实测复现）。 */
+    private var actionContext: ActionContext = ActionContext(),
     private val idempotencyStore: ActionIdempotencyStore? = null,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val maxTurns: Int = 10,
 ) {
+    /** ★N-4b：热更项目/集上下文。幂等键去重集合保留（只换项目/集，不清已见过的键）。 */
+    fun updateContext(ctx: ActionContext) {
+        actionContext = ActionContext(ctx.projectId, ctx.episodeId, actionContext.knownIdempotencyKeys)
+    }
     private val messages = mutableListOf(ChatMessage("system", SYSTEM_PROMPT))
     private val turns = mutableListOf<DialogueTurn>()
     val history: List<DialogueTurn> get() = turns.toList()

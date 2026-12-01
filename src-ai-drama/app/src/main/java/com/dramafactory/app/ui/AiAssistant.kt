@@ -572,6 +572,9 @@ class AiAssistantViewModel : ViewModel() {
                 envelopeHandler = { env -> handleEnvelope(env) },
                 actionHandler = { act -> handleAction(act) },
             ).also { streamingAssistant = it }
+            // ★N-4b：助手实例只建一次（缓存复用），但项目上下文会随 切项目/建项目/进集 变化——
+            // 每次发消息前热更，否则 new_project 之后同批/次轮的 set_script 仍被旧上下文（null）挡下。
+            streaming.updateContext(ActionContext(currentProjectId, currentEpisodeId))
             runCatching {
                 streaming.sayStreaming(text).collect { chunk ->
                     when (chunk) {
