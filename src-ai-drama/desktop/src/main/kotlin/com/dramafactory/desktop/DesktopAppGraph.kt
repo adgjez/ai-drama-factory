@@ -29,10 +29,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.net.URI
-import java.net.http.BodyHandlers
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -48,6 +45,9 @@ object DesktopAppGraph {
     lateinit var movieAssembler: MovieAssembler
         private set
     lateinit var aiOrchestrator: DefaultAiOrchestrator
+        private set
+    /** ★F7：Agnes 实例提升为对象属性——轮询/下载成员函数（pollTask/downloadClip）与 AI 五阶段共用 */
+    lateinit var agnes: AgnesProvider
         private set
 
     // 内存数据表
@@ -71,7 +71,6 @@ object DesktopAppGraph {
     // ★F7（真实渲染闭环）：后台轮询作用域 + 任务级互斥（同任务绝不双轮询 → 防重复下载/重复状态写）
     val pollScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val polling = ConcurrentHashMap.newKeySet<String>()
-    private val httpClient = HttpClient.newBuilder().build()
     /** 任务状态落盘文件（重启恢复：SUBMITTED 继续轮询，已付费不丢） */
     private val tasksFile: File get() = File(homeDir(), "tasks.json")
     /** 任务状态落盘 DTO（与 RenderTaskRow 字段对齐，序列化稳定） */
@@ -111,7 +110,7 @@ object DesktopAppGraph {
     fun init() {
         if (::aiOrchestrator.isInitialized) return
         keyVault = FileKeyVault(homeDir())
-        val agnes = AgnesProvider(apiKeyProvider = { keyVault.load("agnes-video") })
+        agnes = AgnesProvider(apiKeyProvider = { keyVault.load("agnes-video") })
         textModelRouter = com.dramafactory.core.provider.DefaultTextModelRouter
         movieAssembler = MovieAssemblerImpl(executor = ProcessFfmpegExecutor())
         aiOrchestrator = DefaultAiOrchestrator(
@@ -201,12 +200,14 @@ object DesktopAppGraph {
                 }
                 saveTasks()
                 startTaskPolling()
-                // 全部提交失败（如 Key 问题）→ 诚实返回 failed（流水线报告失败，不冒报成功）
+                // 全部提交失败（如 Key 问题）→ 诚实返回 failed（流水线报告失败，不冒报成功）。
+                // 注意：enqueueRender 是非内联 lambda，禁用 return@label——用 if/else 表达式收尾。
                 if (enqueued == 0 && shots.isNotEmpty()) {
                     val reason = renderTasks.values.filter { it.state == "FAILED" }.firstOrNull()?.failReason ?: "未知"
-                    return@enqueueRender Result.failure(IllegalStateException("渲染提交全部失败：$reason"))
+                    Result.failure(IllegalStateException("渲染提交全部失败：$reason"))
+                } else {
+                    Result.success(enqueued)
                 }
-                Result.success(enqueued)
             },
             persistAssets = { _, _ -> },
             persistShots = { _, _ -> },
@@ -295,16 +296,15 @@ object DesktopAppGraph {
         println("桌面渲染任务失败 ${task.taskId}: $reason")
     }
 
-    /** 下载成片到 ~/.ai-drama-factory/clips/（JDK11+ HttpClient，零新依赖；size>0 才算成功） */
+    /** 下载成片到 ~/.ai-drama-factory/clips/。用 java.net.URL（任意 JVM 可用，不依赖 java.net.http 模块/Java 版本）；
+     *  size>0 才算成功，失败删残留返回 null（由调用方退避重试）。 */
     private fun downloadClip(url: String, task: RenderTaskRow): String? = runCatching {
         val dir = File(homeDir(), "clips").apply { mkdirs() }
         val f = File(dir, "${task.episodeId}_${task.shotNo}.mp4")
-        val resp = httpClient.send(
-            HttpRequest.newBuilder(URI.create(url)).GET().build(),
-            BodyHandlers.ofFile(f),
-        )
-        if (resp.statusCode() in 200..299 && f.length() > 0) f.absolutePath
-        else { f.delete(); null }
+        URL(url).openStream().use { input ->
+            f.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (f.length() > 0) f.absolutePath else { f.delete(); null }
     }.getOrNull()
 
     fun renderTasksOf(episodeId: String): List<RenderTaskRow> =

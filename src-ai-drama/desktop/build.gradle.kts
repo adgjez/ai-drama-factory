@@ -9,6 +9,9 @@ plugins {
 group = "com.dramafactory"
 version = "1.4.9-desktop"
 
+// ★与 core-engine 对齐：Java 17 工具链（JDK11+ API 可用性一致）
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+
 val ktorVer = "2.3.12"
 
 dependencies {
