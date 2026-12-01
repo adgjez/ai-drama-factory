@@ -48,7 +48,7 @@ class N4bContextUpdateTest {
     }
 
     @Test
-    fun `updateContext 保留幂等键去重集合（只换项目/集）（N-4b）`() = runBlocking {
+    fun `updateContext 保留幂等键去重集合（只换项目与集）（N-4b）`() = runBlocking {
         var blockedCount = 0
         val sa = StreamingAssistant(
             fakeProvider("x [ACT] gen_shots | idempotencyKey=K1"),
