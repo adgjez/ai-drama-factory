@@ -14,8 +14,8 @@ android {
         applicationId = "com.dramafactory.app"
         minSdk = 29            // PRD: Android 10+
         targetSdk = 34
-        versionCode = 115
-        versionName = "1.9.45"  // v1.9.45：新增小米 MiMo 文本模型（tp-/sk- 双站自动选站）
+        versionCode = 116
+        versionName = "1.9.46"  // v1.9.46：第十~十四批修复波（WiringAudit / F6 闸门接线 / pause 语义 / F7 桌面真渲染 / N-4 + N-4b 助手上下文）
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

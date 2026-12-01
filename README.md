@@ -60,7 +60,7 @@ src-ai-drama/
 
 ## 构建
 
-> 当前版本 v1.9.45（versionCode 115），minSdk 29 / targetSdk 34。
+> 当前版本 v1.9.46（versionCode 116），minSdk 29 / targetSdk 34。
 > 仓库顶层说明：`src-ai-drama/` 是唯一软件项目（Android 应用 + 纯 Kotlin 引擎 + 桌面端）；
 > `docs/`、`reports/`、`tasks/` 为共享工作区保留的历史记录（PRD/架构/评审/任务卡）。
 > 2026-12 清理：已删除废弃的 `src/`（T001「Agent团队」本地 llama.cpp 框架，无 native 永远无法推理）
@@ -105,6 +105,7 @@ CI 在仓库 secrets 配好（`AI_DRAMA_KEYSTORE_BASE64` / `AI_DRAMA_KEY_ALIAS` 
 
 ## 版本历史
 
+- **v1.9.46**：修复波——接线审计（WiringAudit）/ F6 四闸门真接线 / 暂停语义防预算态降级 / 桌面端真实渲染闭环（F7，0字节假COMPLETED退役）/ AI助手项目上下文防污染（N-4 + N-4b）；删除废弃 src/ 与 tests/ 工程；CI 新增桌面端编译门
 - **v1.9.45**：新增小米 MiMo 文本模型（tp-/sk- 双站自动选站）
 - **v1.7.16**：优化包体积（ffmpeg-kit-full → min-gpl，APK 减小约 30MB）；AiAgent 消息滑动窗口防止 context overflow；协程安全优化（enqueueRenderFor 消除 runBlocking）
 - **v1.7.15**：素材引用支持本地上传（LLM 生成 catalog + asset_id 引用）+ 分镜支持 first_asset_ids 字段

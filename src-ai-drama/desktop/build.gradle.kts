@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.dramafactory"
-version = "1.4.9-desktop"
+version = "1.4.10-desktop"
 
 // ★与 core-engine 对齐：Java 17 工具链（JDK11+ API 可用性一致）
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -38,7 +38,7 @@ compose.desktop {
         nativeDistributions {
             modules("java.sql")
             packageName = "AIDramaFactory"
-            packageVersion = "1.4.9"
+            packageVersion = "1.4.10"
         }
     }
 }
