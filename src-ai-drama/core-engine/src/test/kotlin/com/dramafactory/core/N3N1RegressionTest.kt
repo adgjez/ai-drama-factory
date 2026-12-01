@@ -45,7 +45,7 @@ class N3N1RegressionTest {
         }
     }
 
-    /** 第一次 submitVideo 瞬断（TransientError），之后成功——复刻「提交结果未知」窗口 */
+    /** 仅对 s2 首次 submit 瞬断（TransientError），其余成功——复刻「提交结果未知」窗口 */
     private class FlakySubmitProvider : VideoProvider {
         override val id = "flaky"
         private val failedOnce = AtomicBoolean(false)
@@ -53,7 +53,9 @@ class N3N1RegressionTest {
         override suspend fun validateKey(key: String) = Result.success(ConnectionInfo(true))
         override fun listModels() = emptyList<ModelSpec>()
         override suspend fun submitVideo(req: VideoSubmitRequest): String {
-            if (!failedOnce.getAndSet(true)) throw ProviderError.TransientError("net blip", retryable = true)
+            if (req.shotId == "s2" && !failedOnce.getAndSet(true)) {
+                throw ProviderError.TransientError("net blip", retryable = true)
+            }
             submitted += req.shotId
             return "vid-${req.shotId}"
         }
