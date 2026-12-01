@@ -32,7 +32,7 @@ class PauseReasonRegressionTest {
         override suspend fun pollResult(taskId: String): PollResult = PollResult.Completed("http://x/$taskId.mp4")
     }
 
-    private suspend fun await(cond: () -> Boolean, timeoutMs: Long = 8_000) {
+    private suspend fun await(timeoutMs: Long = 8_000, cond: suspend () -> Boolean) {
         withTimeout(timeoutMs) { while (!cond()) delay(20) }
     }
 
