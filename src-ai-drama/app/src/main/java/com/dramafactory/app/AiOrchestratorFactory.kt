@@ -266,6 +266,10 @@ internal fun AppGraph.buildAiOrchestrator(): DefaultAiOrchestrator =
             }
         },
         enqueueRender = { episodeId, shots ->
+            // ★第十一批（F6）：付费前先过闸——AI 管线入口命中硬阻断项（未评审资产/六铁律error）
+            // 时抛可读错误（编排器 catch(Throwable) 转 ERROR 事件交给 AI 助手展示），一单付费不发起。
+            val gate = com.dramafactory.app.ui.RenderRuntime.gateBlockersForEpisode(episodeId)
+            if (gate.blocked) error("渲染闸门未过：${gate.summary()}")
             val metas = shots.map {
                 com.dramafactory.core.model.ShotMeta(
                     shotId = "${episodeId}_shot${it.shotNo}",

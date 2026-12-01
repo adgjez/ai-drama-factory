@@ -353,6 +353,8 @@ class QueueViewModel(private val episodeId: String) : ViewModel() {
                     .map { it.shot_id to it.sb_check.removePrefix("error:") }
             }
         }
+        // ★第十一批（F6）：付费入口四闸门判定（手动入队）——与 AI 管线/开机自动恢复共用同一闸
+        gateBlockersProvider = RenderRuntime::gateBlockersForEpisode
         // 第六轮：图生视频关键帧 + 视频参考解析器（从 shots 表读取本镜已设参考）
         setKeyframeResolver { shotId ->
             withContext(Dispatchers.IO) {

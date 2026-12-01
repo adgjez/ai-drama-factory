@@ -3,6 +3,8 @@ package com.dramafactory.app.ui
 import com.dramafactory.app.AppGraph
 import com.dramafactory.app.data.ShotEntity
 import com.dramafactory.app.ui.AssetCatalog
+import com.dramafactory.core.model.GateBlockers
+import com.dramafactory.core.model.GateState
 import com.dramafactory.core.pipeline.DefaultPipelineOrchestrator
 import com.dramafactory.core.pipeline.DefaultRenderQueue
 import com.dramafactory.core.provider.SharedHttp
@@ -11,6 +13,8 @@ import com.dramafactory.core.quality.StoryboardGate
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.jvm.javaio.toInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -418,10 +422,69 @@ object RenderRuntime {
             checkpointStore = AppGraph.checkpointStore,
             queue = null,
             queueFor = { ep -> queueFor(ep) },
-        ).also { orchestrator = it }
+        ).also { o ->
+            // ★第十一批（F6 真实接线）：注入四闸门数据源（读 Room，零付费调用）；
+            // 未接线的桌面端/旧调用保持 null → evaluateGates 维持 fail-closed，行为不变。
+            o.gateStateProvider = { pid, ep -> gateState(pid, ep) }
+            orchestrator = o
+        }
 
-    /** 进程重启恢复总入口：读checkpoint → repoll已提交镜 → 续跑队列（P1-6） */
-    suspend fun recoverOnBoot() = orchestrator().recoverOnBoot()
+    /**
+     * ★第十一批（F6）：四闸门数据源——全部读 Room，零付费调用。
+     * - assetsReviewPending：项目内 audit_state=pending 的资产数（花钱前人工闸门）
+     * - shotsStoryboardErrors：episodeId!=null 时只统计该集；null（项目范围）聚合全部剧集
+     * - videoKeyVerified：provider_configs 视频通道 is_verified
+     * - budgetWithinLimit：预算闸 canSubmit（used < limit）
+     */
+    suspend fun gateState(projectId: String, episodeId: String?): GateState =
+        withContext(Dispatchers.IO) {
+            val dao = AppGraph.dao
+            val pendingAssets = dao.assetsAllOf(projectId).count { it.audit_state == "pending" }
+            val epIds = if (episodeId != null) listOf(episodeId)
+                else dao.episodesOf(projectId).map { it.episode_id }
+            val sbErrors = epIds.sumOf { ep ->
+                dao.shotsOf(ep).count {
+                    it.sb_check.contains("error", ignoreCase = true) && it.sb_check != "pass"
+                }
+            }
+            val keyVerified = dao.verifiedConfig("video") != null
+            GateState(
+                assetsReviewPending = pendingAssets,
+                shotsStoryboardErrors = sbErrors,
+                videoKeyVerified = keyVerified,
+                budgetWithinLimit = AppGraph.budgetGuard.canSubmit(projectId),
+            )
+        }
+
+    /** ★第十一批（F6）：付费入口闸判定（手动/AI/恢复共用一闸）。episodeId 形如 "{projectId}_ep{n}" */
+    suspend fun gateBlockersForEpisode(episodeId: String): GateBlockers =
+        orchestrator().gateBlockers(episodeId.substringBeforeLast("_ep"), episodeId)
+
+    /**
+     * 进程重启恢复总入口：读checkpoint → repoll已提交镜 → 续跑队列（P1-6）。
+     * ★第十一批（F6）：自动恢复也是付费入口——命中硬阻断项（未评审资产/六铁律error）的集
+     * 不自动恢复（闸过后走手动入队）；提示项（Key/预算）不拦恢复（队列内部 401/预算暂停兜底）。
+     * 闸门读取失败按阻断处理（fail-closed：宁可不自动恢复，不可未过闸烧钱）。
+     */
+    suspend fun recoverOnBoot() {
+        val o = orchestrator()
+        o.recoverOnBootAll { ep ->
+            val blockers = runCatching { o.gateBlockers(ep.substringBeforeLast("_ep"), ep) }
+                .getOrDefault(GateBlockers(
+                    blocks = listOf("闸门读取失败（fail-closed：本集不自动恢复）"),
+                    warnings = emptyList(),
+                ))
+            if (blockers.blocked) {
+                android.util.Log.w("RenderRuntime", "F6闸门阻断自动恢复 $ep: ${blockers.summary()}")
+                false
+            } else {
+                if (blockers.warnings.isNotEmpty()) {
+                    android.util.Log.i("RenderRuntime", "F6闸门提示 $ep: ${blockers.summary()}")
+                }
+                true
+            }
+        }
+    }
 
     private var scopeRef: kotlinx.coroutines.CoroutineScope? = null
     internal fun bindScope(scope: kotlinx.coroutines.CoroutineScope) { scopeRef = scope }

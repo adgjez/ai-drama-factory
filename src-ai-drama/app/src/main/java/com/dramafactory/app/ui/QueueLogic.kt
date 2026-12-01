@@ -1,6 +1,7 @@
 package com.dramafactory.app.ui
 
 import com.dramafactory.core.model.BudgetUsage
+import com.dramafactory.core.model.GateBlockers
 import com.dramafactory.core.model.QueueSnapshot
 import com.dramafactory.core.model.ShotMeta
 import com.dramafactory.core.provider.BudgetGuard
@@ -76,6 +77,13 @@ class QueueLogic(
     var storyboardBlockReader: suspend (episodeId: String) -> List<Pair<String, String>> = { emptyList() }
     /** 第七批：渲染前预检读取器——App层注入（本集分镜 + 项目资产 + 预算剩余 → RenderPreflight.Report） */
     var preflightReader: suspend () -> RenderPreflight.Report? = { null }
+    /**
+     * ★第十一批（F6）：付费入口四闸门判定器——App层注入（读 Room 的 RenderRuntime.gateBlockersForEpisode）。
+     * 默认「全放行」保持既有单测/未接线行为（与 preflightReader 同款可注入设计）；
+     * enqueue 前调用：blocks 非空 → 不入队，enqueueError 展示可读阻断原因；warnings 不拦。
+     */
+    var gateBlockersProvider: suspend (episodeId: String) -> GateBlockers =
+        { GateBlockers(emptyList(), emptyList()) }
 
     /** 订阅队列快照+预算用量，并启动镜状态轮询（2s一次，页面离开时stopWatching） */
     fun startWatching(scope: CoroutineScope) {
@@ -110,6 +118,14 @@ class QueueLogic(
 
     /** 入队一集。shots由分镜层供给 */
     suspend fun enqueue(episodeId: String, shots: List<ShotMeta>) {
+        // ★第十一批（F6）：付费入口先过四闸门（blocks 非空 → 不入队，可读原因进 enqueueError；
+        // warnings 不拦——预算/Key 的既有队列内 401/预算暂停兜底仍生效）。判定器读取异常按阻断处理（fail-closed）。
+        val gate = runCatching { gateBlockersProvider(episodeId) }
+            .getOrElse { GateBlockers(listOf("闸门检查失败（${it.message}）：fail-closed 不入队"), emptyList()) }
+        if (gate.blocked) {
+            _state.value = _state.value.copy(enqueueError = "闸门未过：" + gate.summary())
+            return
+        }
         runCatching { queue.enqueueEpisode(episodeId, shots) }
             .onFailure { _state.value = _state.value.copy(enqueueError = it.message ?: "入队失败") }
     }
